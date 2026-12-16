@@ -75,3 +75,43 @@ class OBJECT_PT_Mod3_MeshToolsPanel(Panel):
         # row = col2.row(align=True)
         # row.scale_y = 1.1
         # row.operator("mhw_model.batch_exporter")
+
+class MHW_OT_StaticShapeNormals(Operator):
+    bl_idname = "mhw_mod3.static_shape_normals"
+    bl_label = "Static Morph Normals"
+    bl_description = "Hold base shading on the active shape key during dynamic MOD3 export"
+    bl_options = {"REGISTER", "UNDO"}
+
+    action: bpy.props.EnumProperty(items=[("TOGGLE", "Toggle", ""), ("ALL", "All", ""), ("NONE", "None", "")])
+
+    @classmethod
+    def poll(cls, context):
+        ob = context.object
+        return ob and ob.type == "MESH" and ob.active_shape_key is not None
+
+    def execute(self, context):
+        import json
+        from .shape_normals import FLAGS, static_names
+        ob = context.object
+        data = ob.data.shape_keys
+        names = {k.name for k in list(data.key_blocks)[1:]}
+        if self.action == "TOGGLE":
+            flags = static_names(data) ^ {ob.active_shape_key.name}
+        else:
+            flags = names if self.action == "ALL" else set()
+        data[FLAGS] = json.dumps(sorted(flags & names))
+        return {"FINISHED"}
+
+
+def draw_shape_normals(self, context):
+    from .shape_normals import static_names
+    ob = context.object
+    if not ob or ob.type != "MESH" or not ob.active_shape_key or len(ob.data.shape_keys.key_blocks) < 2:
+        return
+    active = ob.active_shape_key.name in static_names(ob.data.shape_keys)
+    row = self.layout.row(align=True)
+    sub = row.row(align=True)
+    sub.enabled = ob.active_shape_key_index != 0
+    sub.operator("mhw_mod3.static_shape_normals", text="MOD3 v2 Static Normals", depress=active).action = "TOGGLE"
+    row.operator("mhw_mod3.static_shape_normals", text="All Static").action = "ALL"
+    row.operator("mhw_mod3.static_shape_normals", text="Clear Static").action = "NONE"

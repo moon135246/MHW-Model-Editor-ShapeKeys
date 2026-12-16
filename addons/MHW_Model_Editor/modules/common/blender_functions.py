@@ -45,7 +45,7 @@ def findTempSpace(typeName):
 
 def setModDirectoryFromFilePath(filePath):
     """
-    将插件面板的 modDirectory 属性设为导出文件的根目录，如 D:\MHW_EXTRACT\nativePC
+    将插件面板的 modDirectory 属性设为导出文件的根目录，如 D:\\MHW_EXTRACT\\nativePC
 
     filePath: 导出的文件路径
     """

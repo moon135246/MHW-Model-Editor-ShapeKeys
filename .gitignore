@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*_updater/
+*_updater_backup_temp/
+TextureCache/
+.vscode/
+.idea/
+*.blend*
+*.mod3
+*.zip
+.DS_Store

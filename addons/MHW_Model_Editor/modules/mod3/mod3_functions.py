@@ -7,6 +7,7 @@ from itertools import chain, repeat, islice
 from math import radians, floor, sqrt
 from .....common.i18n.i18n import i18n
 from .file_mod3 import BoneInfo
+from .blender_shape_keys import restore_shapes
 from ..common.message_functions import addErrorToDict
 from ..common.blender_functions import getCollection
 
@@ -127,7 +128,7 @@ def importMesh(meshName="newMesh", vertexDict={}, faceList=[], boneRemapDict={},
         meshData.update(calc_edges=True)
         meshData.polygons.foreach_set("use_smooth", [True] * len(meshData.polygons))
         meshData.normals_split_custom_set_from_vertices([normalizeVec(v) for v in normalList])
-        if bpy.app.version < (4, 0, 0):
+        if hasattr(meshData, "use_auto_smooth"):
             meshData.use_auto_smooth = True
             meshData.calc_normals_split()
 
@@ -232,6 +233,8 @@ def importLODGroup(parsedMod3, mod3Collection, materialDict, armatureObj, hidden
                 armature=armatureObj,
                 collection=lodCollection,
             )
+            if mesh.shapeKeys:
+                restore_shapes(meshObj, mesh.shapeKeys, mod3ImportMatrix)
 
             # 赋予自定义属性
             meshObj.data["Mod3_Mesh_ShadowFlag"] = meshInfo.shadowFlag
@@ -545,31 +548,6 @@ def parseArmatureData(skeleton, armatureObj, errorDict):
 
     return cloneData, indexDict
 
-def createCloneMesh(obj, dg, deleteCopiedMeshList, languageCode=""):
-    """
-    创建克隆网格对象
-
-    obj: 需要克隆的网格对象
-    dg: 当前场景的依赖图
-    deleteCopiedMeshList: 待删除的克隆网格对象的列表
-
-    return 克隆网格对象
-    """
-    cloneObj = obj.copy()  # 克隆一份网格对象，用于处理重叠UV和分离锐边，同时不影响原网格对象
-    cloneObj.name = "CLN_" + obj.name
-    # 获取评估后的网格对象数据（相当于应用了所有修改器）
-    cloneObj.data = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
-    clonedMeshCollection = getCollection("clonedMod3Meshes")
-    clonedMeshCollection.objects.link(cloneObj)
-
-    if languageCode in {"zh_CN", "zh_HANS", "zh_TW", "zh_HANT"}:
-        print(f"已创建 {obj.name} 的临时克隆对象: {cloneObj.name}")
-    else:
-        print(f"Created temporary clone of {obj.name}: {cloneObj.name}")
-    deleteCopiedMeshList.append(cloneObj)  # 将克隆网格对象添加到待删除列表
-
-    return cloneObj
-
 def parseMeshGroupID(obj, groupIDList, languageCode=""):
     """
     解析网格对象的groupID
@@ -592,19 +570,19 @@ def parseMeshGroupID(obj, groupIDList, languageCode=""):
 
     return groupID
 
-def getUsedVertexGroup(obj, cloneObj, boneIndexDict):
+def getUsedVertexGroup(obj, evaluatedData, boneIndexDict):
     """
     获取有效绑定顶点组（即顶点组有对应的绑定骨骼，且顶点组有权重）
 
     obj: 原网格对象
-    cloneObj: 克隆网格对象
+    evaluatedData: 求值网格数据
     boneIndexDict: 骨骼索引字典
 
     return 骨骼名称映射绑定顶点坐标列表的字典，顶点组索引映射顶点组名称的字典
     """
     # 创建克隆网格对象的所有已使用的顶点组索引集合（即权重不为零的顶点组）
     used_vg_indices = {g.group
-                       for v in cloneObj.data.vertices
+                       for v in evaluatedData.vertices
                        for g in v.groups
                        if g.weight > 0}
     boneVertDict = dict()  # 骨骼名称映射绑定顶点坐标列表的字典
@@ -654,50 +632,15 @@ def parseMaterialName(obj, evaluatedData, errorDict, useBLMaterialName=False, la
 
     return materialName
 
-def initUVColorDict(obj, evaluatedData, vertexDict, armatureObj, errorDict):
-    """
-    初始化顶点UV字典和顶点色字典
-
-    obj: 原网格对象
-    evaluatedData: 克隆网格对象的评估后的数据
-    vertexDict: MeshInfo结构的顶点元素字典
-    armatureObj: 骨架对象
-    errorDict: 报错信息字典
-
-    return 区块类型的扩展名称，UV通道是否存在的布尔值列表，顶点色是否存在的布尔值，UV通道字典
-    """
-    blockNameExtend = ""
-    meshHasUV = [False] * 4
-    meshHasColor = False
-    UVDict = {f"UV{i + 1}": {} for i in range(4)}  # 用于检查顶点是否有重叠UV
-
-    # if any([len(face) != 3 for face in meshEntry.faceList]):
-    #     addErrorToDict(errorDict, "NonTriangulatedFace", objectName=obj.name)
-    if len(evaluatedData.uv_layers) > 0:
-        meshHasUV[0] = True
-        vertexDict["UV1"] = np.zeros((len(evaluatedData.vertices), 2))
-        blockNameExtend += "UV1"
-    else:
+def initUVColorDict(obj, evaluatedData, armatureObj, errorDict):
+    """MOD3 has up to two UV layers, or four for unskinned meshes with color."""
+    color = bool(evaluatedData.vertex_colors)
+    count = min(len(evaluatedData.uv_layers), 4 if color and armatureObj is None else 2)
+    if not count:
         addErrorToDict(errorDict, "NoUVMapOnSubMesh", objectName=obj.name)
-    if len(evaluatedData.uv_layers) > 1:
-        meshHasUV[1] = True
-        vertexDict["UV2"] = np.zeros((len(evaluatedData.vertices), 2))
-        blockNameExtend += "UV2"
-    if len(evaluatedData.vertex_colors) > 0:
-        meshHasColor = True
-        vertexDict["Color"] = np.zeros((len(evaluatedData.vertices), 4))
-        if armatureObj == None:  # 仅在网格对象有顶点色，且没有骨架时尝试获取UV3和UV4
-            if len(evaluatedData.uv_layers) > 2:
-                meshHasUV[2] = True
-                vertexDict["UV3"] = np.zeros((len(evaluatedData.vertices), 2))
-                blockNameExtend += "UV3"
-            if len(evaluatedData.uv_layers) > 3:
-                meshHasUV[3] = True
-                vertexDict["UV4"] = np.zeros((len(evaluatedData.vertices), 2))
-                blockNameExtend += "UV4"
-        blockNameExtend += "Color"
+    suffix = "".join(f"UV{i+1}" for i in range(count)) + ("Color" if color else "")
+    return suffix, [True] * count, color
 
-    return blockNameExtend, meshHasUV, meshHasColor, UVDict
 
 def parseVertexDict(vertexDict, meshInfo, vertArrayList, vertexPosList, vertexNorList,
                     vertexTanList, vertexColorList, vertexWeightList, vertexIndicesList):

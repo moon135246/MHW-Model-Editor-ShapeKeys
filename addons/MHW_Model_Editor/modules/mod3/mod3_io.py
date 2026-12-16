@@ -72,6 +72,8 @@ class ImportMHWMod3(Operator, ImportHelper):
         default=False)
 
     # mod3导入设置
+    importShapeKeys: BoolProperty(
+        name="Import Shape Keys", description="Read embedded MHWKEYS morph targets", default=True)
     addNestedCollections: BoolProperty(
         name="Add Nested Collections",
         description="Add a general parent collection to place other collections of various imported files."
@@ -240,6 +242,7 @@ class ImportMHWMod3(Operator, ImportHelper):
             row = col.row(align=True)
             row.scale_y = 1.1
             row.prop(self, "importAllLODs")
+            col.prop(self, "importShapeKeys")
 
             row = col.row(align=True)
             row.scale_y = 1.1
@@ -320,26 +323,32 @@ class ImportMHWMod3(Operator, ImportHelper):
                    "BonesDisplaySize":self.BonesDisplaySize, "createCollections":self.createCollections,
                    "importArmatureOnly":self.importArmatureOnly, "importAllLODs":self.importAllLODs,
                    "importBoundingBoxes":self.importBoundingBoxes, "loadPhysics":self.loadPhysics,
-                   "addNestedCollections":self.addNestedCollections}
+                   "addNestedCollections":self.addNestedCollections, "importShapeKeys":self.importShapeKeys}
 
-        version = str(editorVersion[0]) + "." + str(editorVersion[1])
-        print(f"\n{textColors.BOLD}MHW Model Editor V{version}{textColors.ENDC}")
+        version = ".".join(map(str, editorVersion))
+        print(f"\n{textColors.BOLD}MHW Model Editor - ShapeKeys V{version}{textColors.ENDC}")
         print(f"{i18n('Blender Version')} {bpy.app.version[0]}.{bpy.app.version[1]}.{bpy.app.version[2]}")
-        print("https://github.com/chikichikibangbang/MHW_Model_Editor")
+        print("https://github.com/moon135246/MHW-Model-Editor-ShapeKeys")
 
         bpy.context.scene.mhw_mod3_toolpanel.importSettingsLoaded = True
 
-        if bpy.context.preferences.addons[__addon_name__].preferences.showConsole:
+        show_console = not bpy.app.background and bpy.context.preferences.addons[__addon_name__].preferences.showConsole
+        if show_console:
             try:
                 bpy.ops.wm.console_toggle()
             except:
                 pass
 
-        multiFileImport = len(self.files) > 1
+        filepaths = [os.path.join(self.directory, entry.name) for entry in self.files]
+        if not filepaths and self.filepath:
+            filepaths.append(self.filepath)
+        if not filepaths:
+            self.report({"ERROR"}, "Select a MOD3 file")
+            return {"CANCELLED"}
+        multiFileImport = len(filepaths) > 1
         hasImportErrors = False
 
-        for index, file in enumerate(self.files):
-            filepath = os.path.join(self.directory, file.name)
+        for index, filepath in enumerate(filepaths):
             if multiFileImport:
                 print(f"{i18n('Multi MOD3 Import')} ({index + 1} / {len(self.files)})")
 
@@ -355,7 +364,7 @@ class ImportMHWMod3(Operator, ImportHelper):
                              f"\n{i18n('Invalid Path:')} {filepath}")
 
         if not hasImportErrors:
-            if bpy.context.preferences.addons[__addon_name__].preferences.showConsole:
+            if show_console:
                 try:
                     bpy.ops.wm.console_toggle()
                 except:
@@ -390,6 +399,17 @@ class ExportMHWMod3(Operator, ExportHelper):
     filter_glob: StringProperty(default="*.mod3", options={'HIDDEN'})
 
     # mod3导出设置
+    exportShapeKeys: BoolProperty(
+        name="Export Shape Keys", description="Embed MHWKEYS morph targets and export the neutral basis",
+        default=True)
+    shapeNormalMode: EnumProperty(
+        name="Morph Normals",
+        description="Dynamic normals require the World ShapeKeys runtime with MHWKEYS v2 support",
+        items=[("AUTO", "As Imported / Static", "Keep imported normal mode. New meshes use v1"),
+               ("STATIC", "Static (v1)", "Keep the base normals for all keys"),
+               ("SURFACE", "Surface Turn (v2)", "Turn custom normals with the deformed surface"),
+               ("BLENDER", "Blender Normals (v2)", "Use Blender evaluated corner normals")],
+        default="AUTO")
     selectedOnly: BoolProperty(
         name="Only Selected Meshes",
         description="Only export selected meshes",
@@ -517,6 +537,11 @@ class ExportMHWMod3(Operator, ExportHelper):
         row = col.row(align=True)
         row.scale_y = 1.1
         row.prop(self, "preserveSharpEdges")
+        col.prop(self, "exportShapeKeys")
+        if self.exportShapeKeys:
+            col.prop(self, "shapeNormalMode")
+            if self.shapeNormalMode in {"SURFACE", "BLENDER"}:
+                col.label(text="Requires MHWKEYS v2 runtime", icon="INFO")
 
         row = col.row(align=True)
         row.scale_y = 1.1
@@ -537,22 +562,28 @@ class ExportMHWMod3(Operator, ExportHelper):
                    "visibleOnly": self.visibleOnly, "exportAllLODs": self.exportAllLODs,
                    "useBlenderMaterialName": self.useBlenderMaterialName, "exportBoundingBoxes": self.exportBoundingBoxes,
                    "autoSolveRepeatedUVs": self.autoSolveRepeatedUVs, "preserveSharpEdges": self.preserveSharpEdges,
-                   "invisibleMantlesModFix": self.invisibleMantlesModFix}
+                   "invisibleMantlesModFix": self.invisibleMantlesModFix, "exportShapeKeys": self.exportShapeKeys,
+                   "shapeNormalMode": self.shapeNormalMode}
 
-        version = str(editorVersion[0]) + "." + str(editorVersion[1])
-        print(f"\n{textColors.BOLD}MHW Model Editor V{version}{textColors.ENDC}")
+        version = ".".join(map(str, editorVersion))
+        print(f"\n{textColors.BOLD}MHW Model Editor - ShapeKeys V{version}{textColors.ENDC}")
         print(f"{i18n('Blender Version')} {bpy.app.version[0]}.{bpy.app.version[1]}.{bpy.app.version[2]}")
-        print("https://github.com/chikichikibangbang/MHW_Model_Editor")
+        print("https://github.com/moon135246/MHW-Model-Editor-ShapeKeys")
 
         mhw_mod3_toolpanel.exportSettingsLoaded = True
 
-        if bpy.context.preferences.addons[__addon_name__].preferences.showConsole:
+        show_console = not bpy.app.background and bpy.context.preferences.addons[__addon_name__].preferences.showConsole
+        if show_console:
             try:
                 bpy.ops.wm.console_toggle()
             except:
                 pass
 
-        success = exportMHWMod3File(self.filepath, options)
+        try:
+            success = exportMHWMod3File(self.filepath, options)
+        except (ValueError, OSError, RuntimeError) as err:
+            self.report({"ERROR"}, str(err))
+            success = False
         if success:
             self.report({"INFO"}, "Successfully exported MHW MOD3 file.")
             if scene.mhw_mrl3_toolpanel.modDirectory == "":
@@ -560,13 +591,13 @@ class ExportMHWMod3(Operator, ExportHelper):
         else:
             self.report({"INFO"}, "Failed to export MHW MOD3 file. Check Window > Toggle System Console for details.")
 
-        if bpy.context.preferences.addons[__addon_name__].preferences.showConsole:
+        if show_console:
             try:
                 bpy.ops.wm.console_toggle()
             except:
                 pass
 
-        return {"FINISHED"}
+        return {"FINISHED"} if success else {"CANCELLED"}
 
 
 

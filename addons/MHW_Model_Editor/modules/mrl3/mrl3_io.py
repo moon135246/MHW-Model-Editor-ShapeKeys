@@ -44,10 +44,10 @@ class ImportMHWMrl3(Operator, ImportHelper):
         lang = bpy.context.preferences.view.language
         options = {"mrl3File": None, "mod3MatHashDict": {}, "parentCollection": None}
 
-        version = str(editorVersion[0]) + "." + str(editorVersion[1])
-        print(f"\n{textColors.BOLD}MHW Model Editor V{version}{textColors.ENDC}")
+        version = ".".join(map(str, editorVersion))
+        print(f"\n{textColors.BOLD}MHW Model Editor - ShapeKeys V{version}{textColors.ENDC}")
         print(f"{i18n('Blender Version')} {bpy.app.version[0]}.{bpy.app.version[1]}.{bpy.app.version[2]}")
-        print("https://github.com/chikichikibangbang/MHW_Model_Editor")
+        print("https://github.com/moon135246/MHW-Model-Editor-ShapeKeys")
 
         if bpy.context.preferences.addons[__addon_name__].preferences.showConsole:
             try:
@@ -159,10 +159,10 @@ class ExportMHWMrl3(Operator, ExportHelper):
         mhw_mrl3_toolpanel = scene.mhw_mrl3_toolpanel
         options = {"targetCollection": mhw_mrl3_toolpanel.exportMrl3Collection}
 
-        version = str(editorVersion[0]) + "." + str(editorVersion[1])
-        print(f"\n{textColors.BOLD}MHW Model Editor V{version}{textColors.ENDC}")
+        version = ".".join(map(str, editorVersion))
+        print(f"\n{textColors.BOLD}MHW Model Editor - ShapeKeys V{version}{textColors.ENDC}")
         print(f"{i18n('Blender Version')} {bpy.app.version[0]}.{bpy.app.version[1]}.{bpy.app.version[2]}")
-        print("https://github.com/chikichikibangbang/MHW_Model_Editor")
+        print("https://github.com/moon135246/MHW-Model-Editor-ShapeKeys")
 
         if bpy.context.preferences.addons[__addon_name__].preferences.showConsole:
             try:

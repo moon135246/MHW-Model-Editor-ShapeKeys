@@ -1354,16 +1354,16 @@ def register(bl_info):
     updater.private_token = None  # "tokenstring"
 
     # Choose your own username, must match website (not needed for GitLab).
-    updater.user = "chikichikibangbang"
+    updater.user = "moon135246"
 
     # Choose your own repository, must match git name for GitHUb and Bitbucket,
     # for GitLab use project ID (numbers only).
-    updater.repo = "MHW_Model_Editor"
+    updater.repo = "MHW-Model-Editor-ShapeKeys"
 
     # updater.addon = # define at top of module, MUST be done first
 
     # Website for manual addon download, optional but recommended to set.
-    updater.website = "https://github.com/chikichikibangbang/MHW_Model_Editor"
+    updater.website = "https://github.com/moon135246/MHW-Model-Editor-ShapeKeys"
 
     # Addon subfolder path.
     # "sample/path/to/addon"
@@ -1418,7 +1418,7 @@ def register(bl_info):
     # 插件更新时需要强制覆写的文件类型
 
     # 用于MHW_Model_Editor
-    updater.overwrite_patterns = ["*.png", "*.jpg", "*.py", "*.json", "README.md", "LICENSE.txt", "*.ccl"]
+    updater.overwrite_patterns = ["*.png", "*.jpg", "*.py", "*.json", "*.md", "LICENSE.GPL", "*.ccl"]
 
     # 用于Modder_Batch_Tool
     # updater.overwrite_patterns = ["*.png","*.py","*.json", "*.jpg", "README.md", "LICENSE.txt", "*.fbx", "*.7", "*.mod3"]
@@ -1474,7 +1474,7 @@ def register(bl_info):
     # which enables pulling down release logs/notes, as well as installs update
     # from release-attached zips (instead of the auto-packaged code generated
     # with a release/tag). Setting has no impact on BitBucket or GitLab repos.
-    updater.use_releases = False
+    updater.use_releases = True
     # Note: Releases always have a tag, but a tag may not always be a release.
     # Therefore, setting True above will filter out any non-annotated tags.
     # Note 2: Using this option will also display (and filter by) the release
@@ -1510,7 +1510,7 @@ def register(bl_info):
     # Set the min and max versions allowed to install.
     # Optional, default None
     # min install (>=) will install this and higher
-    updater.version_min_update = (0, 0, 0)
+    updater.version_min_update = (1, 0, 0)
     # updater.version_min_update = None  # None or default for no minimum.
 
     # Max install (<) will install strictly anything lower than this version

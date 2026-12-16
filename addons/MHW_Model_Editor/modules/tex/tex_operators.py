@@ -35,10 +35,10 @@ class WM_OT_MHWTex_ConvertMHWDDSTexFile(Operator, ImportHelper):
         lang = bpy.context.preferences.view.language
         fileList = [file.name for file in self.files]
 
-        version = str(editorVersion[0]) + "." + str(editorVersion[1])
-        print(f"\n{textColors.BOLD}MHW Model Editor V{version}{textColors.ENDC}")
+        version = ".".join(map(str, editorVersion))
+        print(f"\n{textColors.BOLD}MHW Model Editor - ShapeKeys V{version}{textColors.ENDC}")
         print(f"{i18n('Blender Version')} {bpy.app.version[0]}.{bpy.app.version[1]}.{bpy.app.version[2]}")
-        print("https://github.com/chikichikibangbang/MHW_Model_Editor")
+        print("https://github.com/moon135246/MHW-Model-Editor-ShapeKeys")
 
         if bpy.context.preferences.addons[__addon_name__].preferences.showConsole:
             try:
@@ -142,10 +142,10 @@ class WM_OT_MHWTex_ConvertFolderToTex(Operator):
                     ddsConversionList.append(entry.name)
 
             if ddsConversionList != []:
-                version = str(editorVersion[0]) + "." + str(editorVersion[1])
-                print(f"\n{textColors.BOLD}MHW Model Editor V{version}{textColors.ENDC}")
+                version = ".".join(map(str, editorVersion))
+                print(f"\n{textColors.BOLD}MHW Model Editor - ShapeKeys V{version}{textColors.ENDC}")
                 print(f"{i18n('Blender Version')} {bpy.app.version[0]}.{bpy.app.version[1]}.{bpy.app.version[2]}")
-                print("https://github.com/chikichikibangbang/MHW_Model_Editor")
+                print("https://github.com/moon135246/MHW-Model-Editor-ShapeKeys")
 
                 if bpy.context.preferences.addons[__addon_name__].preferences.showConsole:
                     try:
@@ -260,10 +260,10 @@ class WM_OT_MHWTex_CopyConvertedTextures(Operator):
             return {'CANCELLED'}
 
         if os.path.isdir(convertedDir):
-            version = str(editorVersion[0]) + "." + str(editorVersion[1])
-            print(f"\n{textColors.BOLD}MHW Model Editor V{version}{textColors.ENDC}")
+            version = ".".join(map(str, editorVersion))
+            print(f"\n{textColors.BOLD}MHW Model Editor - ShapeKeys V{version}{textColors.ENDC}")
             print(f"{i18n('Blender Version')} {bpy.app.version[0]}.{bpy.app.version[1]}.{bpy.app.version[2]}")
-            print("https://github.com/chikichikibangbang/MHW_Model_Editor")
+            print("https://github.com/moon135246/MHW-Model-Editor-ShapeKeys")
 
             if bpy.context.preferences.addons[__addon_name__].preferences.showConsole:
                 try:

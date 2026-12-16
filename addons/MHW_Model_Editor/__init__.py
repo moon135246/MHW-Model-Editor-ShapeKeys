@@ -3,6 +3,7 @@ from .config import __addon_name__
 from .i18n.dictionary import dictionary
 from .modules.mod3.mod3_io import ImportMHWMod3, ExportMHWMod3
 from .modules.mod3.mod3_properties import Mod3ToolPanelPG
+from .modules.mod3.mod3_panels import draw_shape_normals
 from .modules.mrl3.mrl3_io import ExportMHWMrl3, ImportMHWMrl3
 from .modules.mrl3.mrl3_properties import Mrl3MaterialPG, Mrl3ToolPanelPG
 from .modules.ctc.ctc_io import ImportMHWCTC, ExportMHWCTC
@@ -16,14 +17,14 @@ from ...common.i18n.i18n import load_dictionary
 from bpy.props import PointerProperty
 # Add-on info
 bl_info = {
-    "name": "MHW Model Editor",
-    "author": "诸葛不太亮, NSACloud",
-    "blender": (2, 93, 0),
-    "version": (0, 12),
-    "description": "Import, edit and export MHW Model (mod3, mrl3, ctc, ccl) files.",
+    "name": "MHW Model Editor - ShapeKeys",
+    "author": "诸葛不太亮, NSACloud, 明月别枝(moon) / moon135246",
+    "blender": (3, 0, 0),
+    "version": (1, 0, 0),
+    "description": "Import and export Monster Hunter World MOD3 meshes with shape keys and optional morph normals.",
     "warning": "",
-    "wiki_url": "https://github.com/chikichikibangbang/MHW_Model_Editor/wiki",
-    "tracker_url": "https://github.com/chikichikibangbang/MHW_Model_Editor/issues",
+    "wiki_url": "https://github.com/moon135246/MHW-Model-Editor-ShapeKeys#readme",
+    "tracker_url": "https://github.com/moon135246/MHW-Model-Editor-ShapeKeys/issues",
     "category": "Import-Export"
 }
 
@@ -93,7 +94,7 @@ if bpy.app.version >= (4, 1, 0):
 
 
 class IMPORT_MT_mhw_model_editor(bpy.types.Menu):
-    bl_label = "MHW Model Editor"
+    bl_label = "MHW Model Editor - ShapeKeys"
     bl_idname = "IMPORT_MT_mhw_model_editor"
 
     def draw(self, context):
@@ -108,7 +109,7 @@ def mhw_model_editor_import(self, context):
 
 
 class EXPORT_MT_mhw_model_editor(bpy.types.Menu):
-    bl_label = "MHW Model Editor"
+    bl_label = "MHW Model Editor - ShapeKeys"
     bl_idname = "EXPORT_MT_mhw_model_editor"
 
     def draw(self, context):
@@ -165,10 +166,12 @@ def register():
         bpy.utils.register_class(MHW_CCL_FH_drag_import)
         bpy.utils.register_class(MHW_TEX_FH_drag_import)
 
+    bpy.types.DATA_PT_shape_keys.append(draw_shape_normals)
     print("{} addon is installed.".format(__addon_name__))
 
 
 def unregister():
+    bpy.types.DATA_PT_shape_keys.remove(draw_shape_normals)
     # bpy.types.TOPBAR_MT_file_import.remove(mhw_mod3_import)
     # bpy.types.TOPBAR_MT_file_export.remove(mhw_mod3_export)
 

@@ -31,6 +31,7 @@ import ssl
 import urllib.request
 import urllib
 import os
+import re
 import json
 import zipfile
 import shutil
@@ -110,7 +111,7 @@ class SingletonUpdater:
         self._addon = __package__.lower()
         self._addon_package = __package__  # Must not change.
         self._updater_path = os.path.join(
-            os.path.dirname(__file__), self._addon + "_updater")
+            os.path.dirname(__file__), self._addon + "_shapekeys_updater")
         self._addon_root = os.path.dirname(__file__)
         self._json = dict()
         self._error = None
@@ -668,12 +669,7 @@ class SingletonUpdater:
     def get_raw(self, url):
         """All API calls to base url."""
         request = urllib.request.Request(url)
-        try:
-            context = ssl._create_unverified_context()
-        except:
-            # Some blender packaged python versions don't have this, largely
-            # useful for local network setups otherwise minimal impact.
-            context = None
+        context = ssl.create_default_context()
 
         # Setup private request headers if appropriate.
         if self._engine.token is not None:
@@ -689,7 +685,7 @@ class SingletonUpdater:
         # Run the request.
         try:
             if context:
-                result = urllib.request.urlopen(request, context=context)
+                result = urllib.request.urlopen(request, context=context, timeout=45)
             else:
                 result = urllib.request.urlopen(request)
         except urllib.error.HTTPError as e:
@@ -775,7 +771,7 @@ class SingletonUpdater:
         self.print_verbose("Starting download update zip")
         try:
             request = urllib.request.Request(url)
-            context = ssl._create_unverified_context()
+            context = ssl.create_default_context()
 
             # Setup private token if appropriate.
             if self._engine.token is not None:
@@ -789,7 +785,7 @@ class SingletonUpdater:
             request.add_header(
                 'User-Agent', "Python/" + str(platform.python_version()))
 
-            self.url_retrieve(urllib.request.urlopen(request, context=context),
+            self.url_retrieve(urllib.request.urlopen(request, context=context, timeout=45),
                               self._source_zip)
             # Add additional checks on file size being non-zero.
             self.print_verbose("Successfully downloaded update zip")
@@ -1688,9 +1684,23 @@ class GithubEngine:
         return "{}/zipball/{}".format(self.form_repo_url(updater), branch)
 
     def parse_tags(self, response, updater):
-        if response is None:
-            return list()
-        return response
+        if not updater.use_releases:
+            return response or []
+        # Use only a published, installable asset. GitHub source ZIPs have
+        # different root directory names, and release titles are free text.
+        packages = []
+        for release in response or []:
+            if release.get("draft") or release.get("prerelease"):
+                continue
+            tag = release.get("tag_name") or ""
+            if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", tag):
+                continue
+            filename = f"{updater.repo}-{tag}.zip"
+            url = f"https://github.com/{updater.user}/{updater.repo}/releases/download/{tag}/{filename}"
+            if any(item.get("name") == filename and item.get("state") == "uploaded"
+                   and item.get("browser_download_url") == url for item in release.get("assets", [])):
+                packages.append({"name": tag, "zipball_url": url})
+        return sorted(packages, key=lambda p: updater.version_tuple_from_text(p["name"]), reverse=True)
 
 
 class GitlabEngine:

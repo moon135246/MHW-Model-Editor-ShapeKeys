@@ -6,18 +6,17 @@ import glob
 import time
 import datetime
 import numpy as np
-from math import floor
 from .....common.i18n.i18n import i18n
 from ..common.general_function import splitNativesPath
 from ..common.message_functions import raiseWarning, addErrorToDict
-from ..common.blender_functions import clearScene, createCollection, getCollection, checkObjForUVDoubling, \
-    solveRepeatedUVs, splitSharpEdges, triangulateMesh
-
+from ..common.blender_functions import clearScene, createCollection, getCollection
 from .file_mod3 import Mod3File, readMod3File, writeMod3File, Skeleton, Mesh, BoneBoundingBox, Sphere
 from .mod3_parser import ParsedMod3File, buildMod3File
+from .blender_shape_keys import sample_shapes, bind_export_vertices
+from .export_corners import layout, checkObjForUVDoubling
 from .mod3_functions import importSkeleton, createMaterialDict, importLODGroup, importOrientedBoundingBox, \
     importBoundingSphere, importAxisAlignedBoundingBox, importBoundingBoxes, exportMatrix, pad, sortLODCollections, \
-    parseArmatureData, createCloneMesh, parseMeshGroupID, getUsedVertexGroup, parseMaterialName, initUVColorDict, \
+    parseArmatureData, parseMeshGroupID, getUsedVertexGroup, parseMaterialName, initUVColorDict, \
     parseVertexDict, calulateBoundingBoxes, transVertexToBoneLocal, hideLODCollections
 from .mod3_export_errors import printMod3ErrorDict, showMHWMod3ErrorWindow
 from ..ctc.blender_ctc import importMHWCTCFile
@@ -129,9 +128,6 @@ def importMHWMod3File(filePath, options):
     warningList = []
     errorList = []
 
-    if options["clearScene"]:
-        clearScene()
-
     print(f"\033[96m__________________________________\n{i18n('MHW Mod3 import started.')}\033[0m")
     mod3ImportStartTime = time.time()
     mod3FileName = os.path.split(filePath)[1]
@@ -153,6 +149,8 @@ def importMHWMod3File(filePath, options):
     parsedMod3 = ParsedMod3File()
     parsedMod3.parse(mod3File, options)
     print(i18n("Parsed mod3."))
+    if options["clearScene"]:
+        clearScene()
     mod3ParseEndTime = time.time()
     mod3ParseTime = mod3ParseEndTime - mod3ParseStartTime
     print(f"{i18n('Mod3 parsing took')} {timeFormat % (mod3ParseTime * 1000)} ms.")
@@ -171,8 +169,9 @@ def importMHWMod3File(filePath, options):
         bpy.context.scene.mhw_mod3_toolpanel.lastImportCollection = mod3Collection.name
 
         # 赋予自定义属性
-        # mod3Collection["Mod3_Header_Unkn1"] = parsedMod3.header.unkn1
-        mod3Collection["Mod3_Header_Unkn1"] = min(parsedMod3.header.unkn1, 2147483647)
+        # Blender 4.3 integer ID properties are signed; preserve all 32 file bits.
+        unkn1 = parsedMod3.header.unkn1
+        mod3Collection["Mod3_Header_Unkn1"] = unkn1 if unkn1 < 0x80000000 else unkn1 - 0x100000000
         mod3Collection["Mod3_Header_Unkn2"] = parsedMod3.header.unkn2
         mod3Collection["Mod3_Header_Unkn3"] = parsedMod3.header.unkn3
         mod3Collection["Mod3_Header_Unkn4"] = parsedMod3.header.unkn4
@@ -274,6 +273,24 @@ def importMHWMod3File(filePath, options):
 
 
 def exportMHWMod3File(filePath, options):
+    temporary_meshes = []
+    armatures = []
+    selection = list(bpy.context.selected_objects)
+    active = bpy.context.view_layer.objects.active
+    try:
+        return _exportMHWMod3File(filePath, options, temporary_meshes, armatures)
+    finally:
+        for data in temporary_meshes:
+            if data.users == 0:
+                bpy.data.meshes.remove(data)
+        for data in armatures:
+            bpy.data.armatures.remove(data)
+        for obj in selection:
+            obj.select_set(True)
+        bpy.context.view_layer.objects.active = active
+
+
+def _exportMHWMod3File(filePath, options, temporary_meshes, armatures):
     # 可能需要警告的情况
     # 某个网格对象不符合网格命名格式 #TODO
     # 某个顶点组有权重但没有对应的绑定骨骼 #TODO
@@ -339,7 +356,6 @@ def exportMHWMod3File(filePath, options):
         return False
 
     dg = bpy.context.evaluated_depsgraph_get()  # 获取依赖图
-    deleteCopiedMeshList = []  # 用于存放最后要删除的克隆网格对象
     addedMaterialsSet = set()  # 用于存放所有网格对象的材质
 
     # 存储当前选中的对象，以便后续恢复选中状态
@@ -375,6 +391,7 @@ def exportMHWMod3File(filePath, options):
         print(f"{i18n('Target Armature:')} {armatureName}")
         mod3File.skeleton = Skeleton()
         exportArmatureData, boneIndexDict = parseArmatureData(mod3File.skeleton, armatureObj, errorDict)
+        armatures.append(exportArmatureData)
     else:
         armatureName = "None"
         print(f"{i18n('Target Armature: None')}")
@@ -409,76 +426,55 @@ def exportMHWMod3File(filePath, options):
 
         for obj in exportObjs:
             subMeshCount += 1
-            # 创建克隆网格对象
-            cloneObj = createCloneMesh(obj, dg, deleteCopiedMeshList, lang)
+            # 使用独立的求值数据，不将副本链接到场景
+            transform = exportMatrix @ obj.matrix_world
+            basisMesh = None
+            shapes = None
+            if options.get("exportShapeKeys", True) and obj.data.shape_keys:
+                basisMesh, shapes = sample_shapes(obj, dg, options.get("shapeNormalMode", "AUTO"), transform)
+            evaluatedData = (basisMesh if basisMesh is not None else
+                             bpy.data.meshes.new_from_object(obj.evaluated_get(dg)))
+            temporary_meshes.append(evaluatedData)
 
             # 获取groupID
             groupID = parseMeshGroupID(obj, groupIDList, lang)
 
             # 获取有效绑定顶点组（即顶点组有对应的绑定骨骼，且顶点组有权重）
-            boneVertDict, vgIndexToNameDict = getUsedVertexGroup(obj, cloneObj, boneIndexDict)
+            boneVertDict, vgIndexToNameDict = getUsedVertexGroup(obj, evaluatedData, boneIndexDict)
             vertexGroupCount = len(obj.vertex_groups)  # 防止后续解析权重数据时，遍历顶点组索引越界
 
             # 若mod3集合中有骨架，且boneVertDict仍然为空（说明当前网格对象没有有效绑定顶点组），则添加报错
             if armatureObj != None and boneVertDict == {}:
                 addErrorToDict(errorDict, "NoWeightsOnMesh", objectName=obj.name)
 
-            # 处理重叠UV和分离锐边
-            if options["autoSolveRepeatedUVs"]:
-                hasUVDoubling = checkObjForUVDoubling(cloneObj)
-                if hasUVDoubling:
-                    try:
-                        solveRepeatedUVs(cloneObj)
-                    except Exception as err:
-                        raiseWarning(f"{i18n('Failed to solve repeated UVs.')} {str(err)}")
-            if options["preserveSharpEdges"]:
-                try:
-                    splitSharpEdges(cloneObj)
-                except Exception as err:
-                    raiseWarning(f"{i18n('Failed to split sharp edges.')} {str(err)}")
-
-            # 如果当前网格对象含有非三角面，则强制三角化
-            if any(len(face.vertices) != 3 for face in cloneObj.data.polygons):
-                print(f"{i18n('Triangulated')} {obj.name}")
-                triangulateMesh(cloneObj)
-
-            evaluatedData = cloneObj.data
-
-            # 正式解析网格数据
             meshEntry = Mesh()
             meshInfo = meshEntry.meshInfo
             meshInfo.lod = lodVal
             meshInfo.groupID = groupID
-
-            # # 如果当前网格对象含有非三角面，则强制三角化
-            # if any(len(face.vertices) != 3 for face in evaluatedData.polygons):
-            #     print(f"Triangulated {obj.name}")
-            #     triangulateMesh(evaluatedData)
-
-            transform = exportMatrix @ obj.matrix_world
-            evaluatedData.transform(transform)  # 应用导出变换
-
-            if bpy.app.version < (4, 0, 0):
+            if hasattr(evaluatedData, "use_auto_smooth") and evaluatedData.has_custom_normals:
                 evaluatedData.use_auto_smooth = True
-                evaluatedData.calc_normals_split()
-            try:
-                evaluatedData.calc_tangents()
-            except:
-                pass
-
-            # 如果当前网格对象无顶点或无面片，则添加报错
-            verticeCount = len(evaluatedData.vertices)
-            polygonCount = len(evaluatedData.polygons)
-
-            if verticeCount == 0:
-                addErrorToDict(errorDict, "NoVerticesOnSubMesh", objectName=obj.name)
-            elif polygonCount == 0:
-                addErrorToDict(errorDict, "NoFacesOnSubMesh", objectName=obj.name)
-
+            evaluatedData.transform(transform)
+            if not evaluatedData.vertices or not evaluatedData.polygons:
+                err = "NoVerticesOnSubMesh" if not evaluatedData.vertices else "NoFacesOnSubMesh"
+                addErrorToDict(errorDict, err, objectName=obj.name)
+                continue
+            ext, uv_flags, has_color = initUVColorDict(obj, evaluatedData, armatureObj, errorDict)
+            meshInfo.blockName = "PosNorTan" + ext
+            groups = shapes.pop("corner_groups", None) if shapes else None
+            ids, corners, triangles, uvs, normals, tangents, colors = layout(
+                evaluatedData, uv_flags, has_color, options, groups, errorDict, obj.name)
+            verticeCount, polygonCount = len(ids), len(triangles)
             if polygonCount * 3 > MAX_FACES_PER:
                 addErrorToDict(errorDict, "MaxFacesExceeded", objectName=obj.name)
-            elif verticeCount > MAX_VERTICES_PER:
+            if verticeCount > MAX_VERTICES_PER:
                 addErrorToDict(errorDict, "MaxVerticesExceeded", objectName=obj.name)
+            if np.any(corners < 0) or verticeCount > MAX_VERTICES_PER:
+                continue
+            meshEntry.faceList = triangles.tolist()
+            meshEntry.vertexDict.update(uvs)
+            if shapes:
+                meshEntry.shapeKeys = bind_export_vertices(
+                    shapes, evaluatedData, transform, ids, corners)
 
             meshInfo.vertexCount = verticeCount
             meshInfo.faceCount = polygonCount * 3
@@ -494,59 +490,10 @@ def exportMHWMod3File(filePath, options):
             else:
                 meshInfo.materialID = mod3File.materialNameList.index(materialName)
 
-            # 获取面索引列表
-            meshEntry.faceList = [tuple(f.vertices) for f in evaluatedData.polygons]
-
-            # 按照顶点索引序号排序克隆网格数据的循环属性
-            sortedLoops = sorted(evaluatedData.loops, key=lambda loop: loop.vertex_index)
-            previousIndex = -1
-
-            meshInfo.blockName = "PosNorTan"  # 初始化blockName
-            blockNameExtend, meshHasUV, meshHasColor, UVDict = \
-                initUVColorDict(obj, evaluatedData, meshEntry.vertexDict, armatureObj, errorDict)
-            meshInfo.blockName += blockNameExtend
-
-            # 初始化6个列表
-            vertexPosList, vertexNorList, vertexTanList, \
-                vertexWeightList, vertexIndicesList, vertexColorList = (list() for _ in range(6))
-            for loop in sortedLoops:
-                currentVertIndex = loop.vertex_index
-
-                # 解析顶点UV数据
-                for i in range(4):
-                    if not meshHasUV[i]:
-                        continue
-                    uvKey = f"UV{i+1}"
-                    uv = evaluatedData.uv_layers[i].data[loop.index].uv
-                    meshEntry.vertexDict[uvKey][currentVertIndex] = uv
-
-                    # 如果当前顶点已经在集合中，说明有重叠UV，则添加报错
-                    if currentVertIndex in UVDict[uvKey] and UVDict[uvKey][currentVertIndex] != uv:
-                        addErrorToDict(errorDict, "MultipleUVsAssignedToVertex", objectName=obj.name)
-                    else:
-                        UVDict[uvKey][currentVertIndex] = uv
-
-                if currentVertIndex == previousIndex:
-                    continue  # 跳过已经读取过的顶点循环
-                previousIndex = currentVertIndex
-
-                # 解析顶点坐标数据
-                vertex = evaluatedData.vertices[currentVertIndex]
-                vertexPosList.append(vertex.co)
-
-                # 解析顶点法向和切向数据
-                loopTangent = loop.tangent * 1.001 * 127
-                tx = int(floor(loopTangent[0])) & 0xFF
-                ty = int(floor(loopTangent[1])) & 0xFF
-                tz = int(floor(loopTangent[2])) & 0xFF
-                sign = int(floor(loop.bitangent_sign * 127.0)) & 0xFF
-                vertexNorList.append(loop.normal)
-                vertexTanList.append((tx, ty, tz, sign))
-
-                # 解析顶点色数据
-                if meshHasColor:
-                    vertexColorList.append(evaluatedData.vertex_colors[0].data[loop.index].color)
-
+            vertexPosList = [evaluatedData.vertices[int(i)].co[:] for i in ids]
+            vertexWeightList, vertexIndicesList = [], []
+            for index in ids:
+                vertex = evaluatedData.vertices[int(index)]
                 # 解析顶点权重和绑定骨骼数据
                 # MIN_WEIGHT = 0.002
                 MIN_WEIGHT = 0.001  # 最小权重是1/1023，约等于0.001
@@ -571,8 +518,8 @@ def exportMHWMod3File(filePath, options):
                     vertexIndicesList.append(list(pad(boneIndicesList, size=8, padding=0)))
 
             # 将解析的各个顶点元素列表赋予vertexDict
-            parseVertexDict(meshEntry.vertexDict, meshInfo, vertArrayList, vertexPosList, vertexNorList,
-                            vertexTanList, vertexColorList, vertexWeightList, vertexIndicesList)
+            parseVertexDict(meshEntry.vertexDict, meshInfo, vertArrayList, vertexPosList, normals,
+                            tangents, list(colors), vertexWeightList, vertexIndicesList)
 
             # 获取网格对象的自定义属性
             meshInfo.shadowFlag = obj.data.get("Mod3_Mesh_ShadowFlag", 19)
@@ -581,10 +528,6 @@ def exportMHWMod3File(filePath, options):
             meshInfo.meshIndex = obj.data.get("Mod3_Mesh_Index", 1)
 
             mod3File.meshDict[lodIndex].append(meshEntry)
-
-            # 若网格对象中存在松散顶点，则添加报错
-            if any([vertIndex not in UVDict["UV1"] for vertIndex in range(verticeCount)]):
-                addErrorToDict(errorDict, "LooseVerticesOnSubMesh", objectName=obj.name)
 
             # 计算每个网格对象的包围球，AABB包围盒和OBB包围盒
             if armatureObj != None:
@@ -612,6 +555,10 @@ def exportMHWMod3File(filePath, options):
                 calulateBoundingBoxes(vertArray, bboxEntry, hasOBB=True)
                 mod3File.BoneBoundingBoxList.append(bboxEntry)
 
+            if evaluatedData.users == 0:
+                bpy.data.meshes.remove(evaluatedData)
+                temporary_meshes.pop()
+
     # 计算总的包围球和AABB包围盒
     if vertArrayList != []:
         fullVertArray = np.vstack(vertArrayList)
@@ -633,21 +580,6 @@ def exportMHWMod3File(filePath, options):
     mod3DataEndTime = time.time()
     mod3DataExportTime = mod3DataEndTime - mod3DataStartTime
     print(f"{i18n('Gathering mesh data took')} {timeFormat % (mod3DataExportTime * 1000)} ms.")
-
-    # 恢复选中状态
-    for obj in prevSelection:
-        obj.select_set(True)
-
-    # 清理引用数据，参数，对象等
-    evaluatedData = None
-    if exportArmatureData != None:
-        bpy.data.armatures.remove(exportArmatureData)
-    for mesh in deleteCopiedMeshList:
-        bpy.data.objects.remove(mesh, do_unlink=True)
-        # bpy.data.meshes.remove(mesh)
-    if "clonedMod3Meshes" in bpy.data.collections:
-        bpy.data.collections.remove(bpy.data.collections["clonedMod3Meshes"])
-    deleteCopiedMeshList.clear()
 
     # 若目标集合中子网格数量为0，则添加报错
     if subMeshCount == 0:

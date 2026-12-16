@@ -762,7 +762,7 @@ class MHWModelAddonPreferences(AddonPreferences):
                 row.prop(self, "textureCachePath")
                 box.label(text="Texture cache path is very long.", icon="ERROR")
                 box.label(text="File paths may exceed the max length of 255 characters and fail to convert.")
-                box.label(text="Consider changing this to a shorter path such as D:\MHWMod\TextureCache.")
+                box.label(text="Consider changing this to a shorter path such as D:\\MHWMod\\TextureCache.")
             else:
                 row.prop(self, "textureCachePath")
             row = box.row()

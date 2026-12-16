@@ -1,4 +1,7 @@
 import time
+import os
+import tempfile
+from .shape_codec import read_block, write_block
 import numpy as np
 import bpy
 from .....common.i18n.i18n import i18n
@@ -380,6 +383,7 @@ class MeshInfo():
 
 class Mesh():
     def __init__(self):
+        self.shapeKeys = None
         self.meshInfo = MeshInfo()
         # parse用
         self.submeshIndex = 0
@@ -466,11 +470,14 @@ class Mod3File():
                     blockDict = get_block_format_dict()
 
                     file.seek(self.fileHeader.meshOffset)
+                    vertex_counts = []
+                    by_ordinal = {}
                     for i in range(0, self.fileHeader.meshCount):
                         file.seek(self.fileHeader.meshOffset + i * 80)
                         mesh = Mesh()
                         mesh.read(file)
                         meshInfo = mesh.meshInfo
+                        vertex_counts.append(meshInfo.vertexCount)
                         blockType = str(meshInfo.blockType)
 
                         # 非法mesh的情况
@@ -501,6 +508,13 @@ class Mod3File():
                             self.meshDict["ALL"].append(mesh)
 
                         self.validMeshCount += 1
+                        by_ordinal[i] = mesh
+
+                    if options.get("importShapeKeys", True) and self.fileHeader.vertexRemapOffset:
+                        records = read_block(file, self.fileHeader.vertexRemapOffset + 24, vertex_counts)
+                        for ordinal, shapes in records.items():
+                            if ordinal in by_ordinal:
+                                by_ordinal[ordinal].shapeKeys = shapes
 
                     # 一次性读入整个vertexBuffer和faceBuffer
                     file.seek(self.fileHeader.vertexOffset)
@@ -580,6 +594,7 @@ class Mod3File():
                     f"expected {self.fileHeader.vertexRemapOffset}, actual {file.tell()}")
             write_uint(file, 4)
             file.write(bytes(20))
+            write_block(file, self.meshDict)
 
 
 
@@ -596,20 +611,20 @@ def readMod3File(filepath, options):
             raiseError(f"Failed to open {filepath}")
 
     mod3File = Mod3File()
-    mod3File.read(file, options)
-    file.close()
+    with file:
+        mod3File.read(file, options)
     return mod3File
 
 def writeMod3File(mod3File,filepath):
-    lang = bpy.context.preferences.view.language
     print(i18n("Writing to ") + filepath)
+    # Stage in the destination directory so replacement is atomic on the same volume.
+    temporary = None
     try:
-        file = open(filepath,"wb",buffering=8192)
-    except:
-        if lang in {"zh_CN", "zh_HANS", "zh_TW", "zh_HANT"}:
-            raiseError(f"打开 {filepath} 失败")
-        else:
-            raiseError(f"Failed to open {filepath}")
-
-    mod3File.write(file)
-    file.close()
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(filepath)),
+                                         prefix=".mhw-", suffix=".tmp", delete=False) as file:
+            temporary = file.name
+            mod3File.write(file)
+        os.replace(temporary, filepath)
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.remove(temporary)
